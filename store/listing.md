@@ -29,6 +29,7 @@ Open a product page and Dip offers to watch it, or click Dip and press "Watch th
 • Works on most shops, no setup. Dip reads the price the shop publishes on its own page.
 • Works on any shop: if Dip can't find the price, click it on the page and Dip watches that spot.
 • Shopify stores are read straight from the store's own product data, variant included.
+• Fair price check: see whether the price you're shown is the same one a visitor without your cookies or account gets.
 • Price history for every item, with the change since the last price.
 • Checks on your schedule, from every few minutes to monthly.
 • Tells you when a product is unavailable or no longer listed.

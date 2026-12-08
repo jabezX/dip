@@ -30,6 +30,8 @@ work. See [Web app or extension?](#web-app-or-extension)
 
 - Add a product by link, or straight from the page you're on
 - No price found? Click the price on the page and Dip watches that spot
+- Fair price check: is the price you see the same one a visitor without your
+  cookies gets?
 - Shopify shops are read through their product JSON, variant included
 - Price history with a sparkline per item
 - Notifications on any price change, up or down

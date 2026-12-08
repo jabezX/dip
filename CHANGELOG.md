@@ -5,6 +5,9 @@
 - **Pick the price yourself.** On a page where Dip finds no price, press
   *Pick it* (or the crosshair next to *Watch this page*) and click the price.
   Dip reads that spot on every check, so any shop can be watched
+- **Fair price check**: the scales button compares the price you get with
+  the price a visitor without your cookies gets, and spots New York's "set by
+  an algorithm using your personal data" label
 - **Shopify shops** (millions of them) are checked through the shop's own
   product JSON: the exact variant in the link, no page to read
 - Prices are also read from what shops send their analytics (Shopify's
