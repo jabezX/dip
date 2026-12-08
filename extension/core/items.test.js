@@ -4,6 +4,7 @@ import {
   ago,
   everyMinutes,
   failed,
+  fairPrice,
   isDue,
   isItem,
   isWatched,
@@ -149,4 +150,16 @@ test("organize: search, filter and sort", () => {
   assert.deepEqual(titles({ sort: "price" }), ["Lamp", "Headphones", "Desk"]);
   assert.deepEqual(titles({ sort: "name" }), ["Desk", "Headphones", "Lamp"]);
   assert.deepEqual(items.map((i) => i.title), ["Lamp", "Desk", "Headphones"], "input untouched");
+});
+
+test("fair price: your price against a visitor without cookies", () => {
+  const usd = (price) => ({ price, currency: "USD", title: null });
+  assert.deepEqual(fairPrice(usd(10), usd(10)), { verdict: "same", pct: 0, disclosed: false });
+  assert.equal(fairPrice(usd(11), usd(10)).verdict, "higher");
+  assert.equal(Math.round(fairPrice(usd(11), usd(10)).pct), 10);
+  assert.equal(fairPrice(usd(9), usd(10)).verdict, "lower");
+  assert.equal(fairPrice(usd(9), null).verdict, "unknown");
+  assert.equal(fairPrice(usd(9), { price: 8, currency: "EUR", title: null }).verdict, "unknown");
+  const label = "Price: $9. THIS PRICE WAS SET BY AN ALGORITHM USING YOUR PERSONAL DATA.";
+  assert.equal(fairPrice(null, null, label).disclosed, true);
 });

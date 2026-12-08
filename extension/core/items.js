@@ -268,3 +268,26 @@ export function organize(items, { q = "", sort = "added", show = "all" } = {}) {
   });
   return SORTS[sort] ? kept.sort(SORTS[sort]) : kept;
 }
+
+// ---------- fair price ----------
+
+// New York's Algorithmic Pricing Disclosure Act (2025) makes shops print this.
+const DISCLOSED = /set by an algorithm using your personal data/i;
+
+/**
+ * Does a visitor without your cookies get the same price? Both prices must
+ * come from the same kind of read (the plain page) to be comparable.
+ * @param {Found | null} mine    the page fetched with your cookies
+ * @param {Found | null} anyone  the same page fetched without them
+ * @param {string} [text]        the page's visible text, for the disclosure label
+ * @returns {{ verdict: "same" | "higher" | "lower" | "unknown", pct: number | null, disclosed: boolean }}
+ */
+export function fairPrice(mine, anyone, text = "") {
+  const disclosed = DISCLOSED.test(text);
+  // another currency without cookies is a region setting, not a personal price
+  if (!mine || !anyone || !anyone.price || (mine.currency && anyone.currency && mine.currency !== anyone.currency)) {
+    return { verdict: "unknown", pct: null, disclosed };
+  }
+  const pct = ((mine.price - anyone.price) / anyone.price) * 100;
+  return { verdict: pct === 0 ? "same" : pct > 0 ? "higher" : "lower", pct, disclosed };
+}
