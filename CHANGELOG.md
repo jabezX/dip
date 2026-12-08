@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0
+
+- **Pick the price yourself.** On a page where Dip finds no price, press
+  *Pick it* (or the crosshair next to *Watch this page*) and click the price.
+  Dip reads that spot on every check, so any shop can be watched
+- **Shopify shops** (millions of them) are checked through the shop's own
+  product JSON: the exact variant in the link, no page to read
+- Prices are also read from what shops send their analytics (Shopify's
+  `twitter:data1`, the Meta pixel's ViewContent, Google's `view_item` and
+  `ecommerce.detail`) when a page has no structured data
+- Pages that need their scripts are loaded in an invisible frame instead of a
+  window. Only shops that refuse to load there get a small, muted, unfocused
+  window in the corner of the current one, for a few seconds
+- Remove a product straight from the list (the trash button on hover), with
+  Undo
+- **Dashboard** button: opens the Dip web app, which now shows the
+  extension's list. Its address is a setting (default `http://localhost:3000`)
+
 ## 0.3.2
 
 - The lockfile now installs with `npm ci` on Linux and with npm 10

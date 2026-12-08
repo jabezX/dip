@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractPrice, isNotFound, isUnavailable, parsePrice } from "./extract.js";
+import { extractPrice, isNotFound, isUnavailable, parsePrice, fromShopify, isShopify, priceFromText, shopifyJsonUrl } from "./extract.js";
 
 const ld = (data) => `<html><head><title>Fallback</title>
 <script type="application/ld+json">${JSON.stringify(data)}</script></head></html>`;
@@ -249,4 +249,46 @@ test("the shop's icon is kept as a fallback picture", () => {
   const html = `<link rel="icon" href="/favicon-32.png"><link rel="apple-touch-icon" href="/touch.png">` + ld({ "@type": "Product", offers: { price: 1 } });
   assert.equal(extractPrice(html, "https://shop.test/p").icon, "https://shop.test/touch.png");
   assert.equal(extractPrice(ld({ "@type": "Product", offers: { price: 1 } }), "https://shop.test/p").icon, "https://shop.test/favicon.ico");
+});
+
+test("analytics: Shopify's twitter:data1, the Meta pixel, view_item, ecommerce.detail", () => {
+  const twitter = `<meta name="twitter:label1" content="Price"><meta name="twitter:data1" content="$24.00 USD">`;
+  assert.equal(extractPrice(twitter).price, 24);
+  const pixel = `<script>fbq('track', 'ViewContent', { content_ids: ['1'], value: 59.5, currency: 'EUR' });</script>`;
+  assert.deepEqual([extractPrice(pixel).price, extractPrice(pixel).currency, extractPrice(pixel).source], [59.5, "EUR", "guess"]);
+  const gtag = `<script>gtag("event", "view_item", { currency: "GBP", value: 12, items: [{ item_id: "x", price: 12.99 }] });</script>`;
+  assert.deepEqual([extractPrice(gtag).price, extractPrice(gtag).currency], [12.99, "GBP"]);
+  const ua = `<script>dataLayer.push({"ecommerce":{"currencyCode":"PLN","detail":{"products":[{"name":"A","price":"199.00"}]}}})</script>`;
+  assert.deepEqual([extractPrice(ua).price, extractPrice(ua).currency], [199, "PLN"]);
+  // a list view is not a product
+  assert.equal(extractPrice(`<script>gtag("event", "view_item_list", { items: [{ price: 5 }] })</script>`), null);
+});
+
+test("shopify: the .js address and the product JSON", () => {
+  assert.equal(shopifyJsonUrl("https://s.test/products/blue-mug?variant=2"), "https://s.test/products/blue-mug.js");
+  assert.equal(shopifyJsonUrl("https://s.test/collections/all/products/blue-mug/"), "https://s.test/collections/all/products/blue-mug.js");
+  assert.equal(shopifyJsonUrl("https://s.test/p/blue-mug"), null);
+  const product = {
+    title: "Blue &amp; mug",
+    featured_image: "//cdn.shopify.com/mug.jpg",
+    available: true,
+    variants: [
+      { id: 1, price: 1500, available: false },
+      { id: 2, price: 1900, available: true },
+    ],
+  };
+  const found = fromShopify(product, "https://s.test/products/blue-mug");
+  assert.deepEqual([found.price, found.title, found.image], [19, "Blue & mug", "https://cdn.shopify.com/mug.jpg"]);
+  assert.equal(fromShopify(product, "https://s.test/products/blue-mug?variant=1").price, 15);
+  assert.equal(fromShopify(product, "https://s.test/products/blue-mug?variant=1").available, false);
+  assert.equal(fromShopify({ variants: [] }, "https://s.test/products/x"), null);
+  assert.ok(isShopify(`<link href="//cdn.shopify.com/s/files/x.css">`));
+});
+
+test("a picked price is read from its text", () => {
+  assert.deepEqual(priceFromText(" $1,299.00 "), { price: 1299, currency: "USD" });
+  assert.deepEqual(priceFromText("19,99 €"), { price: 19.99, currency: "EUR" });
+  assert.deepEqual(priceFromText("42"), { price: 42, currency: null });
+  assert.equal(priceFromText("$33.29/mo"), null);
+  assert.equal(priceFromText("Add to cart"), null);
 });

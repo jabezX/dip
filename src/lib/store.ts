@@ -232,6 +232,24 @@ export function importItems(json: string) {
   return added;
 }
 
+/**
+ * Bring in the extension's list, so this page works as its dashboard. The
+ * extension checks prices in the background, so its copy of a product wins.
+ * Returns how many products changed.
+ */
+export async function syncFromExtension() {
+  if (!(await hasExtension())) return 0;
+  const theirs = await ask<unknown>({ dip: "items" }, 5_000).catch(() => null);
+  if (!Array.isArray(theirs)) return 0;
+  const incoming = theirs.filter(isItem) as Item[];
+  const mine = getItems();
+  const kept = mine.filter((i) => !isWatched(incoming, i.url));
+  const next = [...incoming, ...kept];
+  if (JSON.stringify(next) === JSON.stringify(mine)) return 0;
+  setItems(next);
+  return incoming.length;
+}
+
 export function updateItem(id: string, patch: Partial<Item>) {
   setItems(getItems().map((i) => (i.id === id ? { ...i, ...patch } : i)));
 }

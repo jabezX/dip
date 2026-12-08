@@ -29,6 +29,8 @@ work. See [Web app or extension?](#web-app-or-extension)
 ## Features
 
 - Add a product by link, or straight from the page you're on
+- No price found? Click the price on the page and Dip watches that spot
+- Shopify shops are read through their product JSON, variant included
 - Price history with a sparkline per item
 - Notifications on any price change, up or down
 - The extension offers to watch a product when you open its page on a
@@ -66,7 +68,14 @@ Both read the price from the page, trying in this order:
 1. [schema.org](https://schema.org/Product) JSON-LD (`Product` → `offers`)
 2. Open Graph / product meta tags (`product:price:amount`)
 3. Microdata (`itemprop="price"`)
-4. The page's main price element, read off the page
+4. What the shop sends its analytics: Shopify's `twitter:data1`, the Meta
+   pixel's `ViewContent`, Google's `view_item` / `ecommerce.detail`
+5. The page's main price element, read off the page
+
+The extension adds two more. On Shopify shops it reads the product's
+`/products/<handle>.js` (prices in cents, the variant from `?variant=`).
+And when nothing works, you click the price yourself: Dip keeps a CSS
+selector for that spot and reads it on every check.
 
 ### Prices you can trust
 
@@ -223,8 +232,9 @@ npm run lint
 - When a page has no structured data, the price is read off the page and can
   still be wrong (a "from" price, a different variant). Big moves are confirmed
   before they are recorded, small ones are not.
-- For shops that fill prices in with scripts, the extension briefly opens the
-  page in a minimized window on each check.
+- For shops that fill prices in with scripts, the extension loads the page in
+  an invisible frame. A shop that refuses to be framed gets a small, muted,
+  unfocused window for a few seconds on each check.
 - Amazon only shows prices for products it ships to you: on another country's
   Amazon, many products read as unavailable.
 - A shop that publishes a wrong or stale price in its structured data will
@@ -234,6 +244,13 @@ npm run lint
 ## Privacy
 
 Nothing is collected. See [PRIVACY.md](PRIVACY.md).
+
+## Dashboard
+
+The popup's **Dashboard** button opens the web app, which pulls in the
+extension's list (the extension's copy of a product wins). Set its address in
+the popup's settings; anything but `localhost` asks for access to that
+address once.
 
 ## Releasing the extension
 

@@ -18,7 +18,8 @@
  * @property {"data" | "guess"} [source]  how the price was read (see extract.js)
  * @property {Point} [pending]        a surprising price, waiting to be seen a second time
  * @property {string} [list]          the user's own grouping
- * @property {"fetch" | "render"} [via] how checks read the page (see lookup in background.js)
+ * @property {"fetch" | "render" | "shopify"} [via] how checks read the page (see lookup in background.js)
+ * @property {string} [selector]      where the user picked the price on the page (picker.js)
  */
 /**
  * @typedef {object} Found
@@ -29,7 +30,7 @@
  * @property {string | null} [icon]
  * @property {boolean | null} [available]
  * @property {"data" | "guess"} [source]
- * @property {"fetch" | "render"} [via]
+ * @property {"fetch" | "render" | "shopify"} [via]
  */
 
 const MAX_POINTS = 500;

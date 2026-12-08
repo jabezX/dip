@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dip",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Watch product prices and get notified when they change. Your list and price history stay in your browser.",
   "minimum_chrome_version": "121",
   "icons": {
@@ -22,7 +22,9 @@
     "alarms",
     "notifications",
     "activeTab",
-    "scripting"
+    "scripting",
+    "offscreen",
+    "declarativeNetRequestWithHostAccess"
   ],
   "optional_host_permissions": [
     "*://*/*"

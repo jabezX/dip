@@ -31,10 +31,12 @@ globalThis.chrome = {
   scripting: { executeScript: async (call) => (injected.push(call), [{ result: rendered }]) },
   windows: {
     create: async () => (tabsOpened++, { id: 70, tabs: [{ id: 7 }] }),
+    getLastFocused: async () => ({ left: 0, top: 0, width: 1200, height: 800 }),
     remove: async () => {},
   },
   tabs: {
     create: async () => ({ id: 8 }),
+    update: async () => {},
     remove: async () => {},
     onUpdated: {
       addListener: (fn) => (updated.push(fn), queueMicrotask(() => fn(7, { status: "complete" }))),
@@ -264,4 +266,21 @@ test("a check asked for while another runs waits its turn instead of being dropp
   shop = () => (fetches++, new Response(meta("5.00")));
   await Promise.all([send("check"), send("check")]);
   assert.equal(fetches, 2);
+});
+
+test("a Shopify product is checked through its JSON, and a picked price is watched", async () => {
+  const urls = [];
+  globalThis.fetch = async (url) => (urls.push(String(url)), shop());
+  store.items = [{ ...newItem("https://mugs.test/products/blue?variant=2", { price: 19, currency: "USD", title: "Mug" }), via: "shopify" }];
+  shop = () => Response.json({ title: "Mug", variants: [{ id: 2, price: 1700, available: true }] });
+  await send("check");
+  assert.deepEqual(prices(), [19, 17]);
+  assert.equal(store.items[0].currency, "USD"); // .js has none: kept
+  assert.equal(urls[0], "https://mugs.test/products/blue.js?variant=2");
+
+  const reply = await send({ type: "picked", url: "https://any.test/x", selector: "#p", text: "€ 42,00", title: "Lamp" });
+  assert.deepEqual(reply, { ok: true, price: 42, currency: "EUR" });
+  assert.deepEqual([store.items[0].title, store.items[0].selector], ["Lamp", "#p"]);
+  assert.match((await send({ type: "picked", url: "https://any.test/y", selector: "#p", text: "Add to cart" })).error, /price/);
+  globalThis.fetch = async () => shop();
 });

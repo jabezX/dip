@@ -1,6 +1,6 @@
 import { DEV_TEST } from "./core/dev.js";
-import { extractPrice, isNotFound, isUnavailable } from "./core/extract.js";
-import { describeChange, everyMinutes, failed, isDue, record } from "./core/items.js";
+import { extractPrice, fromShopify, isNotFound, isShopify, isUnavailable, priceFromText, shopifyJsonUrl } from "./core/extract.js";
+import { describeChange, everyMinutes, failed, isDue, isWatched, newItem, record } from "./core/items.js";
 import { answer, suggest } from "./suggest.js";
 
 // The test product exists only in unpacked (development) installs: store
@@ -29,12 +29,18 @@ async function scheduleTest() {
   if (!(await chrome.alarms.get("test"))) await chrome.alarms.create("test", { delayInMinutes: 1, periodInMinutes: 1 });
 }
 
-chrome.runtime.onInstalled.addListener(schedule);
-chrome.runtime.onStartup.addListener(schedule);
+chrome.runtime.onInstalled.addListener(setup);
+chrome.runtime.onStartup.addListener(setup);
+
+async function setup() {
+  await schedule();
+  await Promise.all([allowFraming(), registerScripts()]).catch(() => {}); // see "hidden pages" below
+}
 chrome.storage.onChanged.addListener((changes) => {
   const every = (c) => JSON.stringify(c?.every ?? null);
   if (changes.prefs && every(changes.prefs.oldValue) !== every(changes.prefs.newValue)) schedule();
   if (changes.items) scheduleTest();
+  if (changes.prefs && changes.prefs.oldValue?.dashboard !== changes.prefs.newValue?.dashboard) registerScripts();
 });
 chrome.alarms.onAlarm.addListener(({ name }) => {
   if (name === "test") checkAll({ only: (i) => i.url === TEST?.url });
@@ -57,6 +63,11 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     answer(message).then((id) => id && probe(id));
     return;
   }
+  // the price picker (picker.js) on a page with no price Dip could find
+  if (message?.type === "picked") {
+    picked(message).then(reply, (e) => reply({ error: e.message }));
+    return true;
+  }
   // the popup just added a product from the open tab
   if (message?.type === "probe") {
     probe(message.id);
@@ -69,7 +80,11 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   }
   // the web app, through bridge.js
   if (message?.type === "lookup") {
-    lookup(message.url, { via: message.via }).then(
+    // a product this extension watches is read the way it always is
+    load()
+      .then((items) => items.find((i) => typeof message.url === "string" && isWatched([i], message.url)))
+      .then((mine) => lookup(message.url, mine ?? { via: message.via }))
+      .then(
       (found) => reply({ found }),
       (e) => reply({ error: e.message, gone: e.gone, unavailable: e.unavailable }),
     );
@@ -100,6 +115,12 @@ async function lookup(url, item) {
   if (!(await chrome.permissions.contains({ origins: [`${new URL(url).origin}/*`] }))) {
     throw fail("No access to this shop");
   }
+  if (item?.selector) return bySelector(url, item);
+  if (item?.via === "shopify") {
+    const found = await shopify(url);
+    if (found) return { ...found, currency: found.currency ?? item.currency, via: "shopify" };
+    // the shop left Shopify or closed its .js: fall back to reading the page
+  }
   if (item?.via === "render") return fromTab(url);
 
   let reason = "No price found";
@@ -122,20 +143,79 @@ async function lookup(url, item) {
   }
   // a product read from the plain page stays that way: the rendered page may
   // show a different offer, and that would look like a price change
-  if (item?.via === "fetch") throw fail(reason);
+  if (item?.via === "fetch" || item?.via === "shopify") throw fail(reason);
   // Nothing in the plain HTML. Plenty of shops fill prices in with scripts,
   // so let the page actually run.
   return fromTab(url, reason);
 }
 
 async function fromTab(url, reason = "No price found") {
-  const html = await renderedHtml(url).catch(() => "");
-  const found = html && extractPrice(html, url);
+  // the hidden frame first; a small window only if the frame can't show it
+  let html = await framedHtml(url);
+  let found = html && extractPrice(html, url);
+  if (!found) {
+    html = (await renderedHtml(url).catch(() => "")) || html;
+    found = html && extractPrice(html, url);
+  }
   if (found) return { ...found, via: "render" };
   if (html && isNotFound(html)) throw GONE();
   if (html && isUnavailable(html)) throw OUT();
   // keep what the plain fetch learned ("Shop answered 503") over a vaguer reason
   throw fail(!html && reason === "No price found" ? "Shop unreachable" : reason);
+}
+
+/** Shopify's product JSON, or null when the shop doesn't answer with one. */
+async function shopify(url) {
+  const json = shopifyJsonUrl(url);
+  if (!json) return null;
+  try {
+    const res = await fetch(json + new URL(url).search, { credentials: "include", signal: AbortSignal.timeout(20_000) });
+    if (res.status === 404) throw GONE();
+    return res.ok ? fromShopify(await res.json(), url) : null;
+  } catch (e) {
+    if (e.gone) throw e;
+    return null;
+  }
+}
+
+/** The text of the element the user picked, in the plain or the rendered page. */
+async function bySelector(url, item) {
+  let html = "";
+  if (item.via !== "render") {
+    const res = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (res?.status === 404 || res?.status === 410) throw GONE();
+    html = res?.ok ? await res.text() : "";
+  } else {
+    html = (await framedHtml(url)) || (await renderedHtml(url).catch(() => ""));
+  }
+  if (!html) throw fail("Shop unreachable");
+  const found = priceFromText(await offscreen({ type: "select", html, selector: item.selector }));
+  if (found) return { ...found, currency: found.currency ?? item.currency, source: "data", available: isUnavailable(html) ? false : null };
+  if (isNotFound(html)) throw GONE();
+  if (isUnavailable(html)) throw OUT();
+  throw fail("The picked price is gone from the page");
+}
+
+/** The user clicked a price on a page (picker.js). Watch it. */
+async function picked({ url, selector, text, title, image, html }) {
+  const price = priceFromText(text);
+  if (!price || typeof selector !== "string") throw fail("That doesn't look like a price");
+  if (isWatched(await load(), url)) throw fail("Already watching this");
+  const page = (typeof html === "string" && extractPrice(html, url)) || {};
+  const item = {
+    ...newItem(url, {
+      price: price.price,
+      currency: price.currency ?? page.currency ?? null,
+      title: (typeof title === "string" && title) || page.title || null,
+      image: page.image ?? (typeof image === "string" && /^https?:/.test(image) ? image : null),
+      icon: page.icon ?? null,
+      source: "data",
+    }),
+    selector,
+  };
+  await chrome.storage.local.set({ items: [item, ...(await load())] });
+  probe(item.id);
+  return { ok: true, price: price.price, currency: item.currency };
 }
 
 /**
@@ -145,23 +225,111 @@ async function fromTab(url, reason = "No price found") {
 async function probe(id) {
   const item = (await load()).find((i) => i.id === id);
   if (!item || item.via || (TEST && item.url === TEST.url)) return;
-  let via = "render";
+  const last = item.history.at(-1).p;
+  let patch = { via: "render" };
   try {
     const res = await fetch(item.url, { credentials: "include", signal: AbortSignal.timeout(20_000) });
-    const found = res.ok && extractPrice(await res.text(), res.url || item.url);
-    if (found && found.price === item.history.at(-1).p) via = "fetch";
+    const html = res.ok ? await res.text() : "";
+    const store = isShopify(html) && !item.selector ? await shopify(item.url).catch(() => null) : null;
+    if (item.selector) {
+      const text = html && (await offscreen({ type: "select", html, selector: item.selector }));
+      if (priceFromText(text)?.price === last) patch = { via: "fetch" };
+    } else if (store?.price === last) {
+      patch = { via: "shopify" }; // the cheapest and steadiest read there is
+    } else if (store && item.source === "guess" && item.history.length === 1) {
+      // just added from a price read off the page: the shop's own data wins
+      patch = { via: "shopify", source: "data", history: [{ t: item.history[0].t, p: store.price }] };
+    } else {
+      const found = html && extractPrice(html, res.url || item.url);
+      if (found && found.price === last) patch = { via: "fetch" };
+    }
   } catch {
     // unreachable without scripts: render it
   }
-  await chrome.storage.local.set({ items: (await load()).map((i) => (i.id === id ? { ...i, via } : i)) });
+  await chrome.storage.local.set({ items: (await load()).map((i) => (i.id === id ? { ...i, ...patch } : i)) });
 }
 
-// ponytail: a real page in a minimized window, for a few seconds. Only
-// for shops whose price needs the page's scripts.
+// ---------- hidden pages ----------
+// Some shops only show a price once the page's scripts ran. Dip loads such a
+// page in an invisible frame inside its offscreen document (offscreen.js),
+// and only if the shop refuses to be framed, in a small unfocused window.
+
+/** Send something to the offscreen document, creating it first if needed. */
+let creating;
+async function offscreen(message) {
+  if (!(await chrome.offscreen.hasDocument())) {
+    creating ??= chrome.offscreen
+      .createDocument({
+        url: "offscreen.html",
+        reasons: ["DOM_PARSER", "IFRAME_SCRIPTING"],
+        justification: "Read prices from product pages the user watches",
+      })
+      .finally(() => (creating = null));
+    await creating;
+  }
+  return chrome.runtime.sendMessage({ target: "offscreen", ...message });
+}
+
+const framedHtml = (url) => offscreen({ type: "render", url, settle: RENDER_SETTLE_MS }).catch(() => null);
+
+// Shops forbid other sites to frame them. Those headers are dropped for
+// frames that no tab owns (tabId -1): only the offscreen document has them.
+async function allowFraming() {
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [1],
+    addRules: [
+      {
+        id: 1,
+        action: {
+          type: "modifyHeaders",
+          responseHeaders: ["x-frame-options", "content-security-policy", "content-security-policy-report-only"].map(
+            (header) => ({ header, operation: "remove" }),
+          ),
+        },
+        condition: { resourceTypes: ["sub_frame"], tabIds: [chrome.tabs.TAB_ID_NONE] },
+      },
+    ],
+  });
+}
+
+// frame.js answers the offscreen document from inside the shop's frame;
+// bridge.js joins the web app on the dashboard address, if not on localhost
+async function registerScripts() {
+  const dashboard = (await prefs()).dashboard;
+  const origin = dashboard && URL.canParse(dashboard) ? new URL(dashboard).origin : null;
+  const scripts = [
+    { id: "frame", js: ["frame.js"], matches: ["*://*/*"], allFrames: true, runAt: "document_idle" },
+    origin &&
+      !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) && {
+        id: "bridge",
+        js: ["bridge.js"],
+        matches: [`${origin}/*`],
+        runAt: "document_start",
+      },
+  ].filter(Boolean);
+  await chrome.scripting.unregisterContentScripts().catch(() => {});
+  await chrome.scripting.registerContentScripts(scripts);
+}
+
+// ponytail: the fallback, a real page in a small, muted, unfocused popup
+// window tucked into the corner of the current one, for a few seconds.
 async function renderedHtml(url) {
-  const win = await chrome.windows.create({ url, focused: false, state: "minimized" });
+  const near = await chrome.windows.getLastFocused().catch(() => null);
+  const size = 120; // about the smallest Chrome allows
+  const win = await chrome.windows.create({
+    url,
+    type: "popup",
+    focused: false,
+    width: size,
+    height: size,
+    ...(near?.left != null && {
+      left: near.left + near.width - size,
+      top: near.top + near.height - size,
+    }),
+  });
   const tab = win.tabs[0];
   ours.add(tab.id);
+  chrome.tabs.update(tab.id, { muted: true }).catch(() => {});
   try {
     await new Promise((resolve) => {
       const done = () => {

@@ -6,6 +6,11 @@ addEventListener("message", async (e) => {
   if (e.source !== window || !e.data?.id) return;
   const { dip, id, url, via } = e.data;
   if (dip === "ping") return postMessage({ dip: "result", id, found: true }, location.origin);
+  // the dashboard shows the list this extension keeps
+  if (dip === "items") {
+    const { items = [] } = await chrome.storage.local.get("items");
+    return postMessage({ dip: "result", id, found: items }, location.origin);
+  }
   if (dip !== "lookup") return;
   const reply = await chrome.runtime
     .sendMessage({ type: "lookup", url, via: via === "fetch" || via === "render" ? via : undefined })

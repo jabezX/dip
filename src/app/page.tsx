@@ -9,6 +9,7 @@ import {
   getItems,
   hasExtension,
   importItems,
+  syncFromExtension,
   setEvery,
   setItems,
   TEST,
@@ -55,6 +56,8 @@ export default function Home() {
     // not in dev: a caching worker and hot reload don't get along
     if (process.env.NODE_ENV === "production") navigator.serviceWorker?.register("/sw.js");
     hasExtension().then(setExtension);
+    // with the extension, this page is its dashboard: show its list
+    syncFromExtension();
   }, []);
 
   // opened through the share sheet (see share_target in manifest.ts)
@@ -70,7 +73,7 @@ export default function Home() {
   // covers background checks; Periodic Background Sync could do it here.
   useEffect(() => {
     const tick = () => {
-      if (document.visibilityState === "visible") checkItems(true);
+      if (document.visibilityState === "visible") syncFromExtension().then(() => checkItems(true));
     };
     tick();
     const timer = setInterval(tick, 60_000);

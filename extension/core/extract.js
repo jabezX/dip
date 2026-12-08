@@ -135,12 +135,20 @@ export function extractPrice(html, url) {
   }
 
   // 3. microdata as text: <span itemprop="price">19.99</span>
-  const micro = parsePrice(html.match(/itemprop\s*=\s*["']?price["']?(?=[\s>])[^>]*>([^<]+)</i)?.[1]);
+  const micro = parsePrice(html.match(/itemprop\s*=\s*["']?(?:price|lowPrice)["']?(?=[\s>])[^>]*>([^<]+)</i)?.[1]);
   if (micro != null) return done(micro, meta["pricecurrency"], "data");
 
-  // 4. no structured data: read the price off the page, unless the page
-  // says it doesn't exist (its "price" would be some other product's)
+  // nothing below counts on a page that says it doesn't exist (its "price"
+  // would be some other product's)
   if (isNotFound(html)) return null;
+
+  // 4. what the shop tells its own analytics: Shopify themes' "twitter:data1",
+  // the Meta pixel's ViewContent, Google's view_item and ecommerce.detail.
+  // Marked "guess": they describe the product, but nothing promises it.
+  const tracked = trackedPrice(html, meta);
+  if (tracked) return done(tracked.price, tracked.currency, "guess");
+
+  // 5. no structured data: read the price off the page
   const shown = shownPrice(html, url);
   return shown && done(shown.price, shown.currency, "guess");
 }
@@ -216,6 +224,82 @@ function shownPrice(html, url) {
   }
   // no element names itself the price: only trust a page that shows one price
   return new Set(seen.map((f) => f.price)).size === 1 ? seen[0] : null;
+}
+
+const AMOUNT = String.raw`"?(\d+(?:\.\d+)?)"?`;
+const NEAR_CURRENCY = /["']?(?:currency|currencyCode|priceCurrency)["']?\s*:\s*["']([A-Z]{3})["']/;
+
+function trackedPrice(html, meta) {
+  if (/price/i.test(meta["twitter:label1"] ?? "")) {
+    const found = money(text(meta["twitter:data1"] ?? ""));
+    if (found) return found;
+  }
+  // each pattern finds the event; the amount and currency must follow it closely
+  for (const [event, amount] of [
+    [/fbq\(\s*["']track["']\s*,\s*["']ViewContent["']/, new RegExp(String.raw`["']?value["']?\s*:\s*` + AMOUNT)],
+    [/["']view_item["']/, new RegExp(String.raw`["']?price["']?\s*:\s*` + AMOUNT)],
+    [/["']ecommerce["']\s*:\s*\{[^]{0,300}?["']detail["']\s*:/, new RegExp(String.raw`["']?price["']?\s*:\s*` + AMOUNT)],
+  ]) {
+    const at = html.search(event);
+    if (at < 0) continue;
+    const near = html.slice(at, at + 1500);
+    const price = parsePrice(near.match(amount)?.[1]);
+    if (price) return { price, currency: near.match(NEAR_CURRENCY)?.[1] ?? null };
+  }
+  return null;
+}
+
+/**
+ * A price in text the user pointed at ("$1,299.00", "19,99 €", "42").
+ * @param {string} words
+ * @returns {{ price: number, currency: string | null } | null}
+ */
+export function priceFromText(words) {
+  const t = text(String(words ?? "")).trim();
+  const found = money(t);
+  if (found) return found;
+  const bare = t.match(new RegExp(`^(?:${NUMBER})$`))?.[0];
+  const price = parsePrice(bare);
+  return price ? { price, currency: null } : null;
+}
+
+// ---------- Shopify ----------
+
+// Millions of shops run on Shopify, and every one answers /products/<handle>.js
+// with the product as JSON, prices in cents: no HTML to read at all.
+
+/** @param {string} html */
+export const isShopify = (html) => /cdn\.shopify\.com|Shopify\.shop\s*=|shopify-features/i.test(html);
+
+/** The product's .js address, or null if the link isn't a Shopify product. @param {string} url */
+export function shopifyJsonUrl(url) {
+  const u = new URL(url);
+  const handle = u.pathname.match(/\/products\/([^/]+?)\/?$/)?.[1];
+  return handle ? `${u.origin}${u.pathname.replace(/\/?$/, "").replace(/\.(js|json)$/, "")}.js` : null;
+}
+
+/**
+ * Read a product .js answer. The variant in the link (?variant=…) wins, then
+ * the first one in stock, then the first.
+ * @param {any} product
+ * @param {string} url
+ * @returns {Extracted | null}
+ */
+export function fromShopify(product, url) {
+  const variants = Array.isArray(product?.variants) ? product.variants : [];
+  const wanted = new URL(url).searchParams.get("variant");
+  const v =
+    variants.find((x) => String(x.id) === wanted) ?? variants.find((x) => x.available) ?? variants[0];
+  if (!v || !Number.isFinite(v.price)) return null;
+  return {
+    price: v.price / 100,
+    currency: null, // .js leaves it out; the product keeps the one it was added with
+    title: decode(product.title),
+    image: resolve(v.featured_image?.src ?? product.featured_image, url),
+    icon: null,
+    available: product.available === false || v.available === false ? false : null,
+    source: "data",
+  };
 }
 
 /** The amount at the start of `words`, unless it's a payment plan. */

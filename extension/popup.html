@@ -9,12 +9,16 @@
     <header>
       <div class="brand"><img src="icons/48.png" width="20" height="20" alt="" />Dip</div>
       <nav>
+        <button id="dashboard" class="pill" title="Open the web dashboard"></button>
         <button id="check" class="icon" title="Check now" aria-label="Check prices now"></button>
         <button id="settings" class="icon" title="Settings" aria-label="Settings"></button>
       </nav>
     </header>
 
-    <button id="watch" class="primary"></button>
+    <div class="cta">
+      <button id="watch" class="primary"></button>
+      <button id="pick" class="ghost" title="Click the price on the page yourself" aria-label="Pick the price on the page"></button>
+    </div>
     <div id="toast" role="status" hidden></div>
 
     <div id="tools" hidden>
