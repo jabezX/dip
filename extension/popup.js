@@ -4,6 +4,7 @@ import {
   ago,
   change,
   DEFAULT_EVERY,
+  fairPrice,
   formatPrice,
   isWatched,
   listNames,
@@ -51,6 +52,7 @@ const PATHS = {
   search: "M21 21l-4.3-4.3M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14z",
   grid: "M4 4h6v7H4zM14 4h6v4h-6zM14 12h6v8h-6zM4 15h6v5H4z",
   target: "M12 2v4M12 18v4M2 12h4M18 12h4M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  scale: "M12 3v18M7 21h10M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2M2 16l3-8 3 8c-.9.6-1.9 1-3 1s-2.1-.4-3-1zM16 16l3-8 3 8c-.9.6-1.9 1-3 1s-2.1-.4-3-1z",
 };
 
 function icon(name) {
@@ -262,7 +264,6 @@ async function openDetails(id) {
   openId = id;
   const fmt = (p) => formatPrice(p, item.currency);
   const prices = item.history.map((pt) => pt.p);
-  const fact = (label, value) => el("div", {}, el("dt", {}, label), el("dd", {}, value));
 
   const list = el("input", { className: "field", value: item.list ?? "", placeholder: "Add to a list…", ariaLabel: "List" });
   list.setAttribute("list", "list-names");
@@ -315,6 +316,8 @@ async function openDetails(id) {
     ),
   );
 }
+
+const fact = (label, value) => el("div", {}, el("dt", {}, label), el("dd", {}, value));
 
 function toggle(checked, onChange) {
   const box = el("input", { type: "checkbox", className: "switch", checked });
@@ -471,6 +474,54 @@ $("pick").onclick = async () => {
   if (!/^https?:/.test(tab?.url ?? "")) return toast("Open a product page first", "warn");
   if (isWatched(await load(), tab.url)) return toast("Already watching this", "warn");
   pick(tab);
+};
+
+// ---------- fair price check ----------
+
+const FAIR = {
+  same: ["Same price for everyone", "good", "Without your cookies or account, this page shows the same price."],
+  higher: ["You pay more", "bad", "The difference comes from your cookies or account: a personal price."],
+  lower: ["You pay less", "good", "Your cookies or account get a lower price: a member price, a coupon or a personal offer."],
+  unknown: ["Can't compare here", "warn", "This shop fills its price in with scripts, or shows another currency without your cookies."],
+};
+
+$("fair").append(icon("scale"));
+$("fair").onclick = async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!/^https?:/.test(tab?.url ?? "")) return toast("Open a product page first", "warn");
+  $("fair").disabled = true;
+  // Runs in the tab, so it needs no extra permission: the same plain page
+  // twice, as you and as a visitor without your cookies.
+  const [{ result } = {}] = await chrome.scripting
+    .executeScript({
+      target: { tabId: tab.id },
+      func: async () => {
+        const get = (credentials) =>
+          fetch(location.href, { credentials, cache: "no-store" }).then((r) => (r.ok ? r.text() : ""), () => "");
+        const [mine, anyone] = await Promise.all([get("include"), get("omit")]);
+        return { mine, anyone, text: document.body?.innerText ?? "" };
+      },
+    })
+    .catch(() => []);
+  $("fair").disabled = false;
+  if (!result) return toast("Can't read this page", "error");
+
+  const read = (html) => (html && extractPrice(html, tab.url)) || null;
+  const [mine, anyone] = [read(result.mine), read(result.anyone)];
+  const { verdict, pct, disclosed } = fairPrice(mine, anyone, result.text);
+  const [headline, kind, why] = FAIR[verdict];
+  const fmt = (f) => (f ? formatPrice(f.price, f.currency) : "–");
+  modal(
+    el("h2", { id: "m-title" }, "Fair price check"),
+    el(
+      "div",
+      { className: "m-price" },
+      el("span", { className: `chip ${kind}` }, pct ? `${headline} · ${Math.abs(pct).toFixed(1)}%` : headline),
+    ),
+    el("dl", { className: "facts two" }, fact("You", fmt(mine)), fact("Without cookies", fmt(anyone))),
+    disclosed && el("p", { className: "note" }, "This page says its price was set by an algorithm using your personal data."),
+    el("p", { className: "hint" }, why),
+  );
 };
 
 $("check").onclick = async () => {

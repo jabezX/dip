@@ -119,7 +119,7 @@ a.primary {
 
 .cta {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   gap: 6px;
 }
 
@@ -127,13 +127,15 @@ a.primary {
   padding: 9px 12px;
 }
 
-#pick {
+#pick,
+#fair {
   width: 36px;
   padding: 0;
   color: var(--muted);
 }
 
-#pick:hover {
+#pick:hover,
+#fair:hover {
   color: var(--text);
 }
 
@@ -618,6 +620,16 @@ a.primary {
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-top: 12px;
+}
+
+.facts.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.hint {
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .facts dt,
